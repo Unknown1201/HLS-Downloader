@@ -1,5 +1,3 @@
-Here’s an enhanced README for your HLS-Downloader app, along with the release notes for your first official release. You can copy and paste these into your repository and release page.
-
 ---
 
 ## 🎉 First Official Release: HLS-Downloader v1.0.0
@@ -80,5 +78,3 @@ Please use the [issues](https://github.com/Unknown1201/HLS-Downloader/issues) pa
 > Thank you for using HLS-Downloader! Your feedback helps us improve.
 
 ```
-
-Let me know if you want specific adjustments or additional sections!

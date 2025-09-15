@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- SEO Meta Tags -->
+    <title>ClipCutter HLS - Modern Clip & Download Tool</title>
+    <meta name="description" content="A modern GUI to download specific HLS (m3u8) video segments. Preview streams, set timestamps, and generate download commands for yt-dlp or ffmpeg without using the terminal directly.">
+    <meta name="keywords" content="HLS downloader, m3u8 downloader, download video segment, clip video, ffmpeg gui, yt-dlp gui, video clipper">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes bloom {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117;
+            background-image: radial-gradient(circle at 10% 20%, rgba(124, 58, 237, 0.2) 0%, transparent S40%),
+                              radial-gradient(circle at 80% 90%, rgba(79, 70, 229, 0.2) 0%, transparent 40%);
+            background-size: 200% 200%;
+            animation: bloom 20s ease-in-out infinite;
+        }
+        .animate-fadeInUp {
+            animation: fadeInUp 0.8s ease-out forwards;
+        }
+        .card {
+            background-color: rgba(31, 41, 55, 0.5);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-radius: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.2), 0 8px 10px -6px rgb(0 0 0 / 0.2);
+        }
+        .collapsible {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.6s ease-in-out, padding-top 0.6s ease-in-out, padding-bottom 0.6s ease-in-out;
+        }
+        .collapsible.open { 
+            max-height: 1000px; 
+            padding-top: 1.5rem; /* 24px */
+            padding-bottom: 1.5rem; /* 24px */
+        }
+        #feedback-container { 
+            max-height: 0;
+            overflow: hidden;
+            transition: all 0.5s ease-in-out;
+        }
+        #feedback-container.open { 
+            max-height: 300px; 
+            margin-top: 1.5rem;
+        }
+        #progress-bar { 
+            transition: width 0.3s ease-in-out; 
+        }
+
+        #history-panel {
+            position: fixed;
+            top: auto;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 50;
+            transform: translateY(110%);
+            transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            max-width: 56rem;
+            margin-left: auto;
+            margin-right: auto;
+            border-top-left-radius: 1.5rem;
+            border-top-right-radius: 1.5rem;
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+            border-bottom: none;
+        }
+        #history-panel.open {
+            transform: translateY(0);
+        }
+        
+        #backdrop {
+             transition: opacity 0.4s ease;
+        }
+
+        .toggle-radio { display: none; }
+        .toggle-label {
+            cursor: pointer;
+            padding: 0.5rem 1rem;
+            border-radius: 9999px;
+            transition: all 0.2s ease-in-out;
+            color: #9ca3af; /* gray-400 */
+        }
+        .toggle-radio:checked + .toggle-label {
+            background-color: #6366F1; /* indigo-500 */
+            color: white;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center min-h-screen p-4 md:p-8 text-gray-200 overflow-hidden">
+
+    <div id="backdrop" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 opacity-0 pointer-events-none"></div>
+
+    <!-- Header -->
+    <header class="w-full max-w-5xl flex justify-between items-center p-4">
+        <div class="flex items-center space-x-3">
+            <svg class="w-8 h-8 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.536L16.732 3.732z"></path></svg>
+            <h1 class="text-xl font-bold tracking-wider">ClipCutter HLS</h1>
+        </div>
+        <button id="history-toggle-btn" class="p-2 rounded-full hover:bg-gray-700/50 transition" title="Show History">
+            <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        </button>
+    </header>
+
+    <!-- History Panel -->
+    <div id="history-panel" class="card h-[280px] p-6 flex flex-col w-full">
+        <div class="flex-shrink-0 flex items-center justify-between pb-4 border-b border-gray-600">
+            <h2 class="text-2xl font-semibold text-white">History</h2>
+            <button id="history-close-btn" class="p-2 rounded-full hover:bg-gray-700/50 transition" title="Close History">
+                <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+        <div id="history-list" class="flex-grow overflow-y-auto mt-4 space-y-3 pr-2">
+            <!-- History items will be injected here -->
+        </div>
+    </div>
+    
+    <div class="main-container flex-grow flex items-center justify-center w-full">
+        <div class="w-full max-w-2xl">
+            <!-- Main Application Card -->
+            <div id="app-card" class="card p-8 md:p-12">
+                <!-- Step 1: Input URLs -->
+                <div id="step1">
+                    <div class="animate-fadeInUp" style="animation-delay: 100ms;">
+                        <input type="text" id="urlInput" class="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-200 placeholder-gray-500" placeholder="Paste a webpage or master .m3u8 link here">
+                    </div>
+                    
+                    <div class="flex justify-center my-6 bg-gray-800 p-1 rounded-full border border-gray-700 w-max mx-auto animate-fadeInUp" style="animation-delay: 200ms;">
+                        <input type="radio" id="url-type-webpage" name="url-type" value="webpage" class="toggle-radio">
+                        <label for="url-type-webpage" class="toggle-label">Webpage URL</label>
+                        
+                        <input type="radio" id="url-type-master" name="url-type" value="master" class="toggle-radio" checked>
+                        <label for="url-type-master" class="toggle-label">Master URL</label>
+                    </div>
+
+                    <div class="text-center mt-8 animate-fadeInUp" style="animation-delay: 300ms;">
+                        <button id="fetchBtn" class="bg-indigo-600 text-white font-semibold py-3 px-8 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-indigo-400/50 transform hover:scale-105 transition-all duration-300">
+                            Fetch Video & Set Timings
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Step 2: Set Timings & Download -->
+                <div id="step2" class="hidden">
+                    <div id="main-content-step2">
+                        <!-- Preview Container is now before the button -->
+                        <div id="previewContainer" class="collapsible">
+                             <video id="video-player" controls class="w-full rounded-lg bg-black transition-all duration-300"></video>
+                        </div>
+
+                         <button id="togglePreviewBtn" class="w-full bg-gray-700/80 text-gray-200 font-semibold py-2 px-4 rounded-lg hover:bg-gray-600/80 transition flex items-center justify-center">
+                            <span id="toggleText">Show Preview</span>
+                            <svg id="toggleIcon" class="w-5 h-5 ml-2 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </button>
+                        
+                        <div class="mt-8">
+                            <p class="text-center text-gray-400 text-sm mb-6">Use the player to find the exact start and end times for your clip.</p>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div class="relative">
+                                    <label for="clipStartTime" class="block text-sm font-medium text-gray-400 mb-1">Clip Start Time</label>
+                                    <input type="text" id="clipStartTime" class="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="e.g., 0:15 or 1:23:45">
+                                    <button id="setStartTimeBtn" title="Set start time from player" class="absolute right-2 top-8 p-2 text-gray-400 hover:text-indigo-400 rounded-full hover:bg-gray-700 transition">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                    </button>
+                                </div>
+                                <div class="relative">
+                                    <label for="clipEndTime" class="block text-sm font-medium text-gray-400 mb-1">Clip End Time</label>
+                                    <input type="text" id="clipEndTime" class="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="e.g., 0:45 or 1:24:00">
+                                    <button id="setEndTimeBtn" title="Set end time from player" class="absolute right-2 top-8 p-2 text-gray-400 hover:text-indigo-400 rounded-full hover:bg-gray-700 transition">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="mt-8 grid grid-cols-2 gap-4">
+                                <button id="startOverBtn" class="bg-gray-700/80 text-white font-semibold py-3 px-6 rounded-lg hover:bg-gray-600/80 focus:outline-none focus:ring-4 focus:ring-gray-500 transition">Back</button>
+                                <button id="downloadBtn" class="bg-green-600 text-white font-semibold py-3 px-6 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-400/50 transform hover:scale-105 transition">Download Clip</button>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Success View Area -->
+                    <div id="success-view" class="hidden text-center">
+                        <svg class="mx-auto w-16 h-16 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <h2 class="text-2xl font-semibold text-white mt-4">Download Complete!</h2>
+                        <p class="text-gray-400 mt-2 mb-4">Your clip has been saved successfully.</p>
+                        <div class="mt-6 flex justify-center gap-4">
+                            <button id="show-file-btn" class="bg-indigo-600 text-white font-semibold py-3 px-8 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-indigo-400/50">Show in Folder</button>
+                            <button id="startOverBtn2" class="bg-gray-600 text-white font-semibold py-3 px-8 rounded-lg hover:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-500">Start Over</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Feedback Banner -->
+            <div id="feedback-container">
+                <div class="bg-gray-800/80 backdrop-blur-sm text-white p-4 rounded-xl shadow-2xl w-full">
+                    <div class="flex items-center">
+                        <div id="feedback-icon" class="mr-3 flex-shrink-0"></div>
+                        <div class="flex-grow">
+                            <div id="feedback-message" class="font-semibold text-lg"></div>
+                            <div id="log-message" class="text-xs text-gray-400 mt-1 h-4 overflow-hidden"></div>
+                            <div id="progress-container" class="w-full bg-white/30 rounded-full h-2.5 mt-2 hidden">
+                                <div id="progress-bar" class="bg-white h-2.5 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="errorMessage" class="bg-red-900/50 border border-red-700 text-red-300 p-4 rounded-lg mt-6 hidden"></div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="w-full max-w-5xl text-center p-4 text-xs text-gray-500 space-x-4">
+        <a href="javascript:void(0);" class="hover:text-gray-300 transition-colors">Credits</a><span>&bull;</span>
+        <a href="javascript:void(0);" class="hover:text-gray-300 transition-colors">Privacy Policy</a><span>&bull;</span>
+        <a href="javascript:void(0);" class="hover:text-gray-300 transition-colors">Terms of Service</a><span>&bull;</span>
+        <a href="javascript:void(0);" class="hover:text-gray-300 transition-colors">Donate</a><span>&bull;</span>
+        <a href="javascript:void(0);" class="hover:text-gray-300 transition-colors">Contact</a>
+    </footer>
+
+
+    <script>
+        // DOM Elements
+        const step1 = document.getElementById('step1'), step2 = document.getElementById('step2');
+        const urlInput = document.getElementById('urlInput');
+        const fetchBtn = document.getElementById('fetchBtn');
+        const togglePreviewBtn = document.getElementById('togglePreviewBtn');
+        const videoPlayer = document.getElementById('video-player');
+        const clipStartTimeInput = document.getElementById('clipStartTime'), clipEndTimeInput = document.getElementById('clipEndTime');
+        const setStartTimeBtn = document.getElementById('setStartTimeBtn'), setEndTimeBtn = document.getElementById('setEndTimeBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const startOverBtn = document.getElementById('startOverBtn'), startOverBtn2 = document.getElementById('startOverBtn2');
+        const errorMessageDiv = document.getElementById('errorMessage');
+        const feedbackContainer = document.getElementById('feedback-container');
+        const feedbackMessage = document.getElementById('feedback-message'), feedbackIcon = document.getElementById('feedback-icon'), logMessage = document.getElementById('log-message');
+        const showFileBtn = document.getElementById('show-file-btn');
+        const mainContentStep2 = document.getElementById('main-content-step2'), successView = document.getElementById('success-view');
+        const historyToggleBtn = document.getElementById('history-toggle-btn'), historyPanel = document.getElementById('history-panel'), historyCloseBtn = document.getElementById('history-close-btn'), historyList = document.getElementById('history-list');
+        const backdrop = document.getElementById('backdrop');
+        let hls = null;
+        let currentM3u8Url = ''; // Store the resolved M3U8 URL
+
+        // --- Functions ---
+        function showError(message) { errorMessageDiv.textContent = message; errorMessageDiv.classList.remove('hidden'); }
+        function clearError() { errorMessageDiv.classList.add('hidden'); }
+
+        function showFeedback(status, message = '', path = null) {
+            const progressContainer = document.getElementById('progress-container');
+            logMessage.classList.add('hidden'); progressContainer.classList.add('hidden');
+            
+            if (status === 'success') {
+                hideFeedback(); mainContentStep2.classList.add('hidden'); successView.classList.remove('hidden');
+                showFileBtn.onclick = () => window.electronAPI.openFileLocation(path);
+            } else if (status === 'error') {
+                feedbackMessage.textContent = message || 'Download failed.';
+                feedbackIcon.innerHTML = `<svg class="w-6 h-6 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
+                feedbackContainer.classList.add('open');
+                setTimeout(hideFeedback, 8000);
+            } else if (status === 'cancelled') {
+                 hideFeedback();
+            } else {
+                feedbackContainer.classList.add('open');
+                logMessage.textContent = 'Initializing...'; logMessage.classList.remove('hidden');
+                feedbackMessage.textContent = 'Download Starting';
+                feedbackIcon.innerHTML = `<svg class="w-6 h-6 animate-spin text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h5M20 20v-5h-5"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 9a9 9 0 1115.1 3.9"></path></svg>`;
+            }
+        }
+        function hideFeedback() { feedbackContainer.classList.remove('open'); }
+        
+        function formatTime(s) {
+            s = Math.floor(s); const h = Math.floor(s / 3600); s %= 3600; const m = Math.floor(s / 60); const sec = s % 60;
+            const p = (n) => String(n).padStart(2, '0');
+            return h > 0 ? `${p(h)}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`;
+        }
+
+        function parseTimeToSeconds(t) {
+            const p = t.split(':').map(Number); if (p.some(isNaN)) return NaN; let s = 0;
+            if (p.length === 3) s = p[0] * 3600 + p[1] * 60 + p[2];
+            else if (p.length === 2) s = p[0] * 60 + p[1];
+            else if (p.length === 1) s = p[0];
+            else return NaN; return s;
+        }
+
+        async function renderHistory() {
+            const history = await window.electronAPI.getHistory();
+            historyList.innerHTML = history.length === 0 ? `<p class="text-center text-gray-500 text-sm">No downloads yet.</p>` : '';
+            history.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'bg-gray-800/50 p-3 rounded-lg border border-gray-700 flex items-center justify-between';
+                const hostname = item.m3u8Url ? new URL(item.m3u8Url).hostname : 'Unknown Source';
+                div.innerHTML = `<div class="truncate"><p class="font-medium text-gray-200 text-sm truncate" title="${item.webpageUrl || item.m3u8Url}">${hostname}</p><p class="text-xs text-gray-400">Clipped ${item.startTime} to ${item.endTime}</p></div><button class="re-download-btn flex-shrink-0 ml-2 bg-indigo-500/20 text-indigo-300 text-xs font-semibold py-1 px-3 rounded-full hover:bg-indigo-500/40 transition">Re-download</button>`;
+                div.querySelector('.re-download-btn').addEventListener('click', () => {
+                    urlInput.value = item.webpageUrl || item.m3u8Url;
+                    currentM3u8Url = item.m3u8Url;
+                    clipStartTimeInput.value = item.startTime; clipEndTimeInput.value = item.endTime;
+                    historyPanel.classList.remove('open'); 
+                    backdrop.classList.add('pointer-events-none');
+                    backdrop.classList.remove('opacity-100');
+                    loadVideoPlayer(currentM3u8Url);
+                    step1.classList.add('hidden'); step2.classList.remove('hidden');
+                    mainContentStep2.classList.remove('hidden'); successView.classList.add('hidden');
+                    historyToggleBtn.classList.add('hidden');
+                });
+                historyList.appendChild(div);
+            });
+        }
+        
+        function loadVideoPlayer(m3u8Url) {
+            if (Hls.isSupported()) {
+                if (hls) hls.destroy();
+                hls = new Hls(); hls.loadSource(m3u8Url); hls.attachMedia(videoPlayer);
+            } else if (videoPlayer.canPlayType('application/vnd.apple.mpegurl')) {
+                videoPlayer.src = m3u8Url;
+            } else { return showError("Your browser doesn't support HLS video playback."); }
+        }
+
+        function closeHistoryPanel() {
+            historyPanel.classList.remove('open');
+            backdrop.classList.remove('opacity-100');
+            backdrop.classList.add('pointer-events-none');
+        }
+
+        // --- Event Listeners ---
+        fetchBtn.addEventListener('click', async () => {
+            clearError();
+            const url = urlInput.value.trim();
+            const urlType = document.querySelector('input[name="url-type"]:checked').value;
+            if (!url) return showError('Please provide a URL.');
+
+            fetchBtn.disabled = true;
+            fetchBtn.innerHTML = `<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Fetching...`;
+
+            try {
+                if (urlType === 'webpage') {
+                    const metadata = await window.electronAPI.fetchMetadata(url);
+                    currentM3u8Url = metadata.streamUrl;
+                } else {
+                    currentM3u8Url = url;
+                }
+                loadVideoPlayer(currentM3u8Url);
+                step1.classList.add('hidden');
+                step2.classList.remove('hidden');
+                historyToggleBtn.classList.add('hidden');
+            } catch (error) {
+                showError(error.message || 'Failed to fetch video. Please check the URL and try again.');
+            } finally {
+                fetchBtn.disabled = false;
+                fetchBtn.textContent = 'Fetch Video & Set Timings';
+            }
+        });
+
+        downloadBtn.addEventListener('click', async () => {
+            clearError();
+            const startTime = clipStartTimeInput.value.trim(), endTime = clipEndTimeInput.value.trim();
+            if (!startTime || !endTime) return showError('Please provide both a start and end time.');
+            
+            const startSeconds = parseTimeToSeconds(startTime), endSeconds = parseTimeToSeconds(endTime);
+            if (isNaN(startSeconds) || isNaN(endSeconds) || startSeconds >= endSeconds) return showError('Invalid time format or start time is after end time.');
+            
+            const duration = endSeconds - startSeconds;
+            if (!currentM3u8Url) return showError('Master URL is missing.');
+            
+            showFeedback('working');
+            const finalCommand = `yt-dlp --download-sections "*${startTime}-${endTime}" --extractor-args "generic:impersonate=chrome110" --hls-use-mpegts "${currentM3u8Url}" -o "final_clip.mp4"`;
+            
+            await window.electronAPI.addHistoryItem({ 
+                webpageUrl: urlInput.value.trim(), 
+                m3u8Url: currentM3u8Url, 
+                startTime: startTime, 
+                endTime: endTime, 
+                date: new Date().toISOString() 
+            });
+            renderHistory();
+            window.electronAPI.runCommand({ command: finalCommand, duration: duration });
+        });
+
+        togglePreviewBtn.addEventListener('click', () => {
+            const container = document.getElementById('previewContainer');
+            container.classList.toggle('open');
+            const isOpen = container.classList.contains('open');
+            document.getElementById('toggleText').textContent = isOpen ? 'Hide Preview' : 'Show Preview';
+            document.getElementById('toggleIcon').classList.toggle('rotate-180', isOpen);
+            if (!isOpen) videoPlayer.pause();
+        });
+        
+        setStartTimeBtn.addEventListener('click', () => { clipStartTimeInput.value = formatTime(videoPlayer.currentTime); });
+        setEndTimeBtn.addEventListener('click', () => { clipEndTimeInput.value = formatTime(videoPlayer.currentTime); });
+
+        const resetApp = () => {
+            step1.classList.remove('hidden'); step2.classList.add('hidden'); clearError(); if(hls) hls.destroy();
+            urlInput.value = ''; clipStartTimeInput.value = ''; clipEndTimeInput.value = ''; currentM3u8Url = '';
+            mainContentStep2.classList.remove('hidden'); successView.classList.add('hidden');
+            hideFeedback();
+            historyToggleBtn.classList.remove('hidden');
+            const previewContainer = document.getElementById('previewContainer');
+            if (previewContainer.classList.contains('open')) togglePreviewBtn.click();
+        };
+
+        startOverBtn.addEventListener('click', () => {
+            step2.classList.add('hidden'); step1.classList.remove('hidden'); if(hls) hls.destroy(); videoPlayer.src = '';
+            clipStartTimeInput.value = ''; clipEndTimeInput.value = ''; currentM3u8Url = '';
+            historyToggleBtn.classList.remove('hidden');
+        });
+        startOverBtn2.addEventListener('click', resetApp);
+
+        historyToggleBtn.addEventListener('click', () => { 
+            historyPanel.classList.add('open'); 
+            backdrop.classList.remove('pointer-events-none');
+            backdrop.classList.add('opacity-100');
+            renderHistory(); 
+        });
+        historyCloseBtn.addEventListener('click', closeHistoryPanel);
+        backdrop.addEventListener('click', closeHistoryPanel);
+
+        window.electronAPI.onDownloadFeedback((feedback) => showFeedback(feedback.status, feedback.message, feedback.path));
+        window.electronAPI.onDownloadProgress(({ progress }) => {
+            document.getElementById('progress-container').classList.remove('hidden');
+            document.getElementById('progress-bar').style.width = `${progress}%`;
+        });
+        window.electronAPI.onDownloadLog(({ log }) => {
+            const cleanLog = log.replace(/\[generic\]\s\w+:\s/, '').trim();
+            if (log.includes('[generic]') || log.includes('Destination')) {
+                 logMessage.textContent = cleanLog;
+            } else if (log.includes('ffmpeg')) {
+                 logMessage.textContent = 'Processing and finalizing clip...';
+            }
+        });
+        
+        // Initial render
+        renderHistory();
+    </script>
+</body>
+</html>
+
